@@ -1,4 +1,5 @@
-
+from PIL import Image, ImageOps
+from io import BytesIO
 from flask import Flask, render_template, request, jsonify
 import cv2
 import numpy as np
@@ -16,7 +17,59 @@ def home():
     return render_template("index.html")
 
 
+
 @app.route("/api/analyze", methods=["POST"])
+def analyze_emotion():
+    try:
+        if "photo" not in request.files:
+            return jsonify({"error": "No photo uploaded."}), 400
+
+        photo = request.files["photo"]
+        image_data = photo.read()
+
+        if not image_data:
+            return jsonify({"error": "Uploaded image is empty."}), 400
+
+        # Correct mobile photo orientation
+        pil_image = Image.open(BytesIO(image_data))
+        pil_image = ImageOps.exif_transpose(pil_image)
+        pil_image = pil_image.convert("RGB")
+
+        # Convert to OpenCV format
+        image = np.array(pil_image)
+        image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+
+        # Upscale very small images
+        height, width = image.shape[:2]
+
+        if min(height, width) < 640:
+            scale = 640 / min(height, width)
+            image = cv2.resize(
+                image,
+                None,
+                fx=scale,
+                fy=scale,
+                interpolation=cv2.INTER_CUBIC
+            )
+
+        result = DeepFace.analyze(
+            image,
+            actions=["emotion"],
+            detector_backend="opencv",
+            enforce_detection=True
+        )
+
+        emotion = result[0]["dominant_emotion"]
+
+        return jsonify({"emotion": emotion})
+
+    except Exception as e:
+        print("Emotion detection error:", repr(e))
+
+        return jsonify({
+            "error": "Could not detect a face. Please upload a clear, front-facing photo with good lighting."
+        }), 400
+
 def analyze_emotion():
     try:
         if "photo" not in request.files:
